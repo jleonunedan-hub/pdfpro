@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PDFPRO — Todas tus herramientas para documentos en un solo lugar</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
 
   <!-- Tipografía moderna Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -580,7 +581,7 @@
       { id: 'pdf-to-text', title: 'PDF a texto', category: 'Convertir desde PDF', description: 'Extrae el texto limpio ordenado por lectura (incluye OCR automático si el PDF es escaneado).', accept: '.pdf', acceptLabel: 'Archivo PDF (.pdf)', multiple: false, icon: ICONS.text, accent: 'text-slate-700 bg-slate-100 dark:bg-slate-800', btnLabel: 'Extraer texto del PDF' },
 
       // 4. CONVERTIR A PDF
-      { id: 'word-to-pdf', title: 'Word a PDF', category: 'Convertir a PDF', description: 'Renderiza documentos .docx conservando tablas, imágenes, encabezados, listas y formato.', accept: '.docx', acceptLabel: 'Documento Word (.docx)', multiple: false, icon: ICONS.word, accent: 'text-blue-600 bg-blue-50 dark:bg-blue-950/50', btnLabel: 'Convertir Word a PDF fiel' },
+      { id: 'word-to-pdf', title: 'Word a PDF', category: 'Convertir a PDF', description: 'Renderiza cada página a 300 DPI en PNG para conservar nitidez; el texto del PDF queda como imagen y no es seleccionable.', accept: '.docx', acceptLabel: 'Documento Word (.docx)', multiple: false, icon: ICONS.word, accent: 'text-blue-600 bg-blue-50 dark:bg-blue-950/50', btnLabel: 'Convertir Word a PDF fiel' },
       { id: 'excel-to-pdf', title: 'Excel a PDF', category: 'Convertir a PDF', description: 'Exporta todas las columnas sin recortes, con bordes, repetición de encabezados y orientación.', accept: '.xlsx,.xls,.csv', acceptLabel: 'Hojas de cálculo (.xlsx, .xls, .csv)', multiple: false, icon: ICONS.excel, accent: 'text-green-600 bg-green-50 dark:bg-green-950/50', btnLabel: 'Convertir Excel a PDF' },
       { id: 'ppt-to-pdf', title: 'PowerPoint a PDF', category: 'Convertir a PDF', description: 'Recompone diapositivas (.pptx) con sus imágenes incrustadas, fondos y coordenadas originales.', accept: '.pptx', acceptLabel: 'Presentación PowerPoint (.pptx)', multiple: false, icon: ICONS.ppt, accent: 'text-orange-600 bg-orange-50 dark:bg-orange-950/50', btnLabel: 'Convertir PowerPoint a PDF' },
       { id: 'jpg-to-pdf', title: 'JPG a PDF', category: 'Convertir a PDF', description: 'Crea un PDF con imágenes JPG respetando resolución original, proporciones y DPI.', accept: '.jpg,.jpeg', acceptLabel: 'Imágenes JPG (.jpg, .jpeg) — Múltiples', multiple: true, icon: ICONS.image, accent: 'text-amber-600 bg-amber-50 dark:bg-amber-950/50', btnLabel: 'Crear PDF desde JPG' },
@@ -1142,13 +1143,13 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label class="cursor-pointer rounded-xl border-2 border-slate-200 dark:border-slate-700 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50/40 dark:has-[:checked]:bg-brand-950/30 p-4">
               <input type="radio" name="pdfWordMode" value="editable" checked class="sr-only" />
-              <p class="font-bold text-sm">Modalidad 1: Word Editable Estructurado</p>
-              <p class="text-xs text-slate-500 mt-1">Detecta tablas reales (&lt;w:tbl&gt;), encabezados, negritas/cursivas, tamaños y aplica OCR automático si el PDF es escaneado.</p>
+              <p class="font-bold text-sm">Modalidad 1: Word editable</p>
+              <p class="text-xs text-slate-500 mt-1">Reconstruye texto, tablas y estilos; revisa la cobertura del texto. La distribución puede variar respecto al PDF.</p>
             </label>
             <label class="cursor-pointer rounded-xl border-2 border-slate-200 dark:border-slate-700 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50/40 dark:has-[:checked]:bg-brand-950/30 p-4">
               <input type="radio" name="pdfWordMode" value="visual" class="sr-only" />
               <p class="font-bold text-sm">Modalidad 2: Máxima Fidelidad Visual</p>
-              <p class="text-xs text-slate-500 mt-1">Conserva la apariencia gráfica exacta de cada página dentro del archivo .docx (contenido visual no editable).</p>
+              <p class="text-xs text-slate-500 mt-1">Coloca cada página completa en el .docx como PNG sin pérdida a 300 DPI. Conserva la apariencia, pero no permite editar el texto y el archivo puede pesar más.</p>
             </label>
           </div>
           <div class="flex items-center gap-2 pt-1">
@@ -1179,8 +1180,8 @@
               <label class="block text-xs font-semibold mb-1.5">Resolución de salida (DPI reales)</label>
               <select id="optImageDpi" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm">
                 <option value="72">72 DPI — Pantalla / Web rápida</option>
-                <option value="150" selected>150 DPI — Calidad estándar equilibrada</option>
-                <option value="300">300 DPI — Alta calidad de impresión</option>
+                <option value="150">150 DPI — Calidad estándar equilibrada</option>
+                <option value="300" selected>300 DPI — Alta calidad de impresión</option>
               </select>
             </div>
             ${id === 'pdf-to-jpg' ? `
@@ -1627,7 +1628,7 @@
      * SISTEMA DE CONTROL DE CALIDAD PREVIO A LA ENTREGA
      * Valida integridad, peso, extensión, apertura real, conteo de páginas y rasterización.
      */
-    async function runQualityControl({ blob, fileName, originalBytes = 0, expectedPages = null, rasterized = false, notes = [] }) {
+    async function runQualityControl({ blob, fileName, originalBytes = 0, expectedPages = null, rasterized = false, notes = [], docxMode = null, expectedTextCharacters = null, expectedPageImages = null }) {
       const checks = [];
       const warnings = [...notes];
 
@@ -1657,7 +1658,49 @@
           }
         }
 
-        // 4. Comparación de tamaño
+        // 4. Validar el paquete DOCX real y el contenido esperado antes de ofrecerlo.
+        if (ext === 'docx') {
+          try {
+            const archive = await JSZip.loadAsync(blob);
+            const documentPart = archive.file('word/document.xml');
+            if (!documentPart || !archive.file('_rels/.rels')) {
+              throw new Error('Faltan componentes obligatorios del documento Word.');
+            }
+            const documentXml = await documentPart.async('string');
+            const parsedDocument = new DOMParser().parseFromString(documentXml, 'application/xml');
+            if (!documentXml.includes('<w:document') || !documentXml.includes('</w:document>') || parsedDocument.getElementsByTagName('parsererror').length) {
+              throw new Error('El contenido principal del documento Word está incompleto o tiene XML inválido.');
+            }
+            checks.push('Paquete DOCX válido y documento principal legible.');
+
+            if (docxMode === 'visual' && expectedPageImages !== null) {
+              const imageCount = Object.keys(archive.files).filter(path => /^word\/media\/page_\d+\.png$/i.test(path)).length;
+              if (imageCount !== expectedPageImages) {
+                warnings.push(`Fidelidad visual incompleta: se esperaban ${expectedPageImages} imágenes de página y se encontraron ${imageCount}.`);
+              } else {
+                checks.push(`Fidelidad visual verificada: ${imageCount} página(s) renderizada(s) dentro del Word.`);
+              }
+            } else if (docxMode === 'editable' && expectedTextCharacters !== null) {
+              const encodedText = [...documentXml.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)].map(match => match[1]).join(' ');
+              const extractedText = encodedText
+                .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+                .replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+              const outputCharacters = extractedText.replace(/\s/g, '').length;
+              const coverage = expectedTextCharacters > 0 ? outputCharacters / expectedTextCharacters : 0;
+              if (expectedTextCharacters === 0 || outputCharacters === 0) {
+                warnings.push('No se pudo confirmar texto editable en el Word. Si el PDF es escaneado, activa OCR o elige Máxima Fidelidad Visual.');
+              } else if (coverage < 0.8) {
+                warnings.push(`Posible pérdida de contenido: el Word conserva aproximadamente ${Math.round(coverage * 100)}% del texto detectado en el PDF.`);
+              } else {
+                checks.push(`Texto editable verificado (${Math.min(100, Math.round(coverage * 100))}% de cobertura estimada).`);
+              }
+            }
+          } catch (e) {
+            throw new Error(`Control de calidad fallido: el DOCX generado no es válido o está incompleto. ${e.message || ''}`.trim());
+          }
+        }
+
+        // 5. Comparación de tamaño
         if (originalBytes > 0) {
           const diff = blob.size - originalBytes;
           const pct = Math.round((Math.abs(diff) / originalBytes) * 100);
@@ -1678,7 +1721,7 @@
         checks.push('Sin rasterización: se conservan texto seleccionable, vectores y estructura.');
       }
 
-      return { checks, warnings, largerThanOriginal: originalBytes > 0 && blob && blob.size > originalBytes };
+      return { checks, warnings, status: warnings.length ? 'warning' : 'ok', largerThanOriginal: originalBytes > 0 && blob && blob.size > originalBytes };
     }
 
     // ==================== ORQUESTADOR DE HERRAMIENTAS ====================
@@ -1775,7 +1818,7 @@
       qcBox.innerHTML = `
         <div class="flex items-center justify-between">
           <span class="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">Auditoría de Control de Calidad</span>
-          <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">Verificado</span>
+          <span class="text-[11px] font-semibold px-2 py-0.5 rounded ${qc.status === 'ok' ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'}">${qc.status === 'ok' ? 'Verificado' : 'Revisar observaciones'}</span>
         </div>
         <ul class="space-y-1 text-xs text-slate-600 dark:text-slate-300">
           ${qc.checks.map(c => `<li class="flex items-center gap-2"><span class="text-emerald-600 font-bold">✓</span> ${escapeHtml(c)}</li>`).join('')}
@@ -2086,14 +2129,25 @@
       let mediaRelsXml = '';
       let mediaIdCounter = 1;
       let ocrUsedCount = 0;
+      let expectedTextCharacters = 0;
+      let wordPageWidthPoints = null;
+      let wordPageHeightPoints = null;
       const notes = [];
 
       if (mode === 'visual') {
-        // Modalidad 2: Máxima fidelidad visual (renderiza cada página a 180 DPI e incrusta en Word)
+        // Modalidad 2: una imagen PNG sin pérdida y a 300 DPI por cada página PDF.
+        const renderDpi = 300;
+        const firstPage = await pdf.getPage(1);
+        const firstPageViewport = firstPage.getViewport({ scale: 1 });
+        const maxWordPagePoints = 1584; // Límite práctico de Word: 22 pulgadas.
+        const pageSizeScale = Math.min(1, maxWordPagePoints / firstPageViewport.width, maxWordPagePoints / firstPageViewport.height);
+        wordPageWidthPoints = firstPageViewport.width * pageSizeScale;
+        wordPageHeightPoints = firstPageViewport.height * pageSizeScale;
+
         for (let i = 1; i <= pdf.numPages; i++) {
-          await setProgress(15 + (i / pdf.numPages) * 75, `Renderizando página ${i} de ${pdf.numPages} con máxima fidelidad...`);
+          await setProgress(15 + (i / pdf.numPages) * 75, `Renderizando página ${i} de ${pdf.numPages} a ${renderDpi} DPI sin pérdida...`);
           const page = await pdf.getPage(i);
-          const vp = page.getViewport({ scale: 180 / 72 });
+          const vp = page.getViewport({ scale: renderDpi / 72 });
           const canvas = document.createElement('canvas');
           canvas.width = vp.width;
           canvas.height = vp.height;
@@ -2102,19 +2156,21 @@
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           await page.render({ canvasContext: ctx, viewport: vp }).promise;
 
-          const jpgBuf = await fetch(canvas.toDataURL('image/jpeg', 0.90)).then(r => r.arrayBuffer());
-          const imgName = `page_${i}.jpg`;
+          const pngBuf = await fetch(canvas.toDataURL('image/png')).then(r => r.arrayBuffer());
+          const imgName = `page_${i}.png`;
           const rId = `rIdImg${mediaIdCounter++}`;
-          zip.folder('word').folder('media').file(imgName, jpgBuf);
+          zip.folder('word').folder('media').file(imgName, pngBuf);
           mediaRelsXml += `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${imgName}"/>`;
 
-          // Dimensiones en EMUs (1 pt = 12700 EMUs, ajustado a ancho útil A4 ~ 5940000 EMUs)
-          const cx = 5943600;
-          const cy = Math.round(cx * (vp.height / vp.width));
-          bodyXml += buildWordDrawingParagraph(rId, cx, cy, `Pagina_${i}`);
-          if (i < pdf.numPages) bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+          // Ajustar la página completa dentro del tamaño Word, manteniendo su proporción (1 pt = 12700 EMUs).
+          const pageWidthPoints = vp.width / (180 / 72);
+          const pageHeightPoints = vp.height / (180 / 72);
+          const fitScale = Math.min((wordPageWidthPoints - 2) / pageWidthPoints, (wordPageHeightPoints - 2) / pageHeightPoints);
+          const cx = Math.round(pageWidthPoints * fitScale * 12700);
+          const cy = Math.round(pageHeightPoints * fitScale * 12700);
+          bodyXml += buildWordDrawingParagraph(rId, cx, cy, `Pagina_${i}`, i);
         }
-        notes.push('Modalidad "Máxima fidelidad visual": la apariencia gráfica exacta de cada página se conservó como imagen incrustada de alta resolución.');
+        notes.push('Cada página PDF se insertó completa como PNG sin pérdida a 300 DPI, ajustada a una página Word del mismo tamaño; el contenido no es editable. Los archivos pueden pesar más.');
       } else {
         // Modalidad 1: Word editable con detección de tablas, negritas/cursivas, tamaños y OCR
         for (let i = 1; i <= pdf.numPages; i++) {
@@ -2122,8 +2178,14 @@
           const page = await pdf.getPage(i);
           const textContent = await page.getTextContent();
           const styles = textContent.styles || {};
+          const nativeTextCharacters = textContent.items.reduce((total, entry) => total + (entry.str || '').replace(/\s/g, '').length, 0);
+          const imageOps = [pdfjsLib.OPS.paintImageXObject, pdfjsLib.OPS.paintJpegXObject, pdfjsLib.OPS.paintInlineImageXObject, pdfjsLib.OPS.paintImageMaskXObject].filter(Number.isInteger);
+          const operatorList = await page.getOperatorList();
+          const hasPageImage = operatorList.fnArray.some(fn => imageOps.includes(fn));
+          const likelyScannedPage = hasPageImage && nativeTextCharacters < 35;
+          const shouldOcr = useOcr && likelyScannedPage;
 
-          if (textContent.items.length === 0 && useOcr && window.Tesseract) {
+          if (shouldOcr && window.Tesseract) {
             await setProgress(15 + (i / pdf.numPages) * 75, `Ejecutando OCR en página escaneada ${i}...`);
             const vp = page.getViewport({ scale: 2.0 });
             const canvas = document.createElement('canvas');
@@ -2132,11 +2194,18 @@
             await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
             const ocrRes = await Tesseract.recognize(canvas, 'spa+eng');
             const lines = (ocrRes.data.text || '').split('\n').map(l => l.trim()).filter(Boolean);
+            expectedTextCharacters += lines.join('').replace(/\s/g, '').length;
             for (const line of lines) {
               bodyXml += `<w:p><w:r><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`;
             }
             ocrUsedCount++;
           } else {
+            if (likelyScannedPage && !useOcr) {
+              notes.push(`La página ${i} parece escaneada y OCR está desactivado; su texto podría faltar en la versión editable.`);
+            } else if (shouldOcr && !window.Tesseract) {
+              notes.push(`No se pudo cargar OCR en la página ${i}; el texto de esa página podría faltar.`);
+            }
+            expectedTextCharacters += nativeTextCharacters;
             // Agrupar por líneas Y para detectar tablas multi-columna vs párrafos
             const rowsMap = new Map();
             for (const itemText of textContent.items) {
@@ -2220,7 +2289,7 @@
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
-  <Default Extension="jpg" ContentType="image/jpeg"/>
+  <Default Extension="png" ContentType="image/png"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
 </Types>`);
 
@@ -2234,9 +2303,13 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${mediaRelsXml}</Relationships>`);
       }
 
+      const pageOrientation = wordPageWidthPoints > wordPageHeightPoints ? ' w:orient="landscape"' : '';
+      const wordPageSection = mode === 'visual'
+        ? `<w:sectPr><w:pgSz w:w="${Math.round(wordPageWidthPoints * 20)}" w:h="${Math.round(wordPageHeightPoints * 20)}"${pageOrientation}/><w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>`
+        : '';
       zip.folder('word').file('document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
-  <w:body>${bodyXml || '<w:p><w:r><w:t>Documento vacío</w:t></w:r></w:p>'}</w:body>
+  <w:body>${bodyXml || '<w:p><w:r><w:t>Documento vacío</w:t></w:r></w:p>'}${wordPageSection}</w:body>
 </w:document>`);
 
       const docxBlob = await zip.generateAsync({
@@ -2247,11 +2320,18 @@
 
       await showSuccessResult({
         title: '¡PDF convertido a Word (.docx)!',
-        summary: `Documento generado con ${pdf.numPages} página(s).`,
+        summary: mode === 'visual'
+          ? `Documento generado a 300 DPI: cada página PDF ocupa una página completa del Word como PNG sin pérdida (${pdf.numPages} página(s)).`
+          : `Documento generado con ${pdf.numPages} página(s).`,
         blob: docxBlob,
-        fileName: `${baseName(item.name)}.docx`,
+        fileName: `${baseName(item.name)}${mode === 'visual' ? '_visual_300dpi' : ''}.docx`,
         downloadLabel: 'Descargar documento Word (.docx)',
-        qcOptions: { notes }
+        qcOptions: {
+          notes,
+          docxMode: mode,
+          expectedTextCharacters: mode === 'editable' ? expectedTextCharacters : null,
+          expectedPageImages: mode === 'visual' ? pdf.numPages : null
+        }
       });
     }
 
@@ -2263,8 +2343,9 @@
       return `<w:p>${rXml}</w:p>`;
     }
 
-    function buildWordDrawingParagraph(rId, cx, cy, name) {
-      return `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="${name}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+    function buildWordDrawingParagraph(rId, cx, cy, name, id = 1) {
+      const pageBreakBefore = id > 1 ? '<w:pageBreakBefore/>' : '';
+      return `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="0"/>${pageBreakBefore}</w:pPr><w:r><w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="${name}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
     }
 
     // ==================== 9. PDF A EXCEL CON DETECCIÓN TABULAR Y VISTA PREVIA ====================
@@ -2404,7 +2485,7 @@
     // ==================== 10 & 11. PDF A JPG / PNG CON SELECTOR DPI ====================
     async function runPdfToImages(format) {
       const item = selectedFiles[0];
-      const dpi = parseInt(document.getElementById('optImageDpi')?.value || '150', 10);
+      const dpi = parseInt(document.getElementById('optImageDpi')?.value || '300', 10);
       const scale = dpi / 72;
       const jpegQuality = parseFloat(document.getElementById('optJpegQuality')?.value || '0.95');
       const keepTransparent = document.getElementById('optPngTransparent')?.checked || false;
@@ -2542,35 +2623,41 @@
       stage.style.width = '794px';
       stage.innerHTML = htmlResult.value || '<p>Documento Word vacío</p>';
 
-      await setProgress(60, 'Renderizando maquetación visual multipágina...');
-      const canvas = await html2canvas(stage, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+      await setProgress(60, 'Preparando imágenes y fuentes para conservar su nitidez...');
+      await document.fonts?.ready;
+      await Promise.all(Array.from(stage.querySelectorAll('img')).map(img => img.decode().catch(() => undefined)));
+      const renderScale = 300 / 96; // CSS trabaja a 96 px/pulgada; salida a 300 DPI.
+      const canvas = await html2canvas(stage, { scale: renderScale, useCORS: true, backgroundColor: '#ffffff' });
       const { jsPDF } = window.jspdf;
       const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
 
       const pageW = pdf.internal.pageSize.getWidth();
       const pageH = pdf.internal.pageSize.getHeight();
-      const imgW = pageW;
-      const imgH = (canvas.height * imgW) / canvas.width;
+      const pageHeightPixels = Math.round(canvas.width * pageH / pageW);
+      const pageCount = Math.ceil(canvas.height / pageHeightPixels);
 
-      let heightLeft = imgH;
-      let position = 0;
-      const imgData = canvas.toDataURL('image/jpeg', 0.95);
-
-      pdf.addImage(imgData, 'JPEG', 0, position, imgW, imgH);
-      heightLeft -= pageH;
-
-      while (heightLeft > 5) {
-        position -= pageH;
-        pdf.addPage();
-        pdf.addImage(imgData, 'JPEG', 0, position, imgW, imgH);
-        heightLeft -= pageH;
+      for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+        if (pageIndex > 0) pdf.addPage();
+        const startY = pageIndex * pageHeightPixels;
+        const sliceHeight = Math.min(pageHeightPixels, canvas.height - startY);
+        const pageCanvas = document.createElement('canvas');
+        pageCanvas.width = canvas.width;
+        pageCanvas.height = sliceHeight;
+        pageCanvas.getContext('2d').drawImage(canvas, 0, startY, canvas.width, sliceHeight, 0, 0, canvas.width, sliceHeight);
+        const pageImage = pageCanvas.toDataURL('image/png');
+        const pageImageHeight = sliceHeight * pageW / canvas.width;
+        pdf.addImage(pageImage, 'PNG', 0, 0, pageW, pageImageHeight);
+        pageCanvas.width = 0;
+        pageCanvas.height = 0;
       }
 
+      canvas.width = 0;
+      canvas.height = 0;
       stage.innerHTML = '';
       const pdfBlob = pdf.output('blob');
       await showSuccessResult({
         title: '¡Word convertido a PDF con formato completo!',
-        summary: `Se conservaron tablas, imágenes incrustadas, listas y estilos en ${pdf.getNumberOfPages()} página(s).`,
+        summary: `Se generaron ${pdf.getNumberOfPages()} página(s) a 300 DPI con imágenes PNG sin pérdida. El texto no queda seleccionable en este PDF.`,
         blob: pdfBlob,
         fileName: `${baseName(item.name)}.pdf`,
         downloadLabel: 'Descargar PDF generado',
