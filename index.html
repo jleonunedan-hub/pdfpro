@@ -1156,6 +1156,12 @@
             <input id="optPdfWordOcr" type="checkbox" checked class="rounded text-brand-600 focus:ring-brand-600" />
             <label for="optPdfWordOcr" class="text-xs font-medium text-slate-700 dark:text-slate-300">Activar OCR inteligente (Tesseract) cuando se detecten páginas escaneadas sin texto</label>
           </div>
+          <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+            <label class="flex items-start gap-2 cursor-pointer">
+              <input id="optPdfWordIncludePageImages" type="checkbox" checked class="mt-0.5 rounded text-brand-600 focus:ring-brand-600" />
+              <span class="text-xs text-slate-700 dark:text-slate-300"><strong>Conservar también la página original como imagen</strong> PNG de alta resolución, además del texto editable. Se agrega una página visual de referencia después del texto de cada página PDF; el documento será más largo.</span>
+            </label>
+          </div>
         `;
       } else if (id === 'pdf-to-excel') {
         html = `
@@ -1673,14 +1679,15 @@
             }
             checks.push('Paquete DOCX válido y documento principal legible.');
 
-            if (docxMode === 'visual' && expectedPageImages !== null) {
+            if (expectedPageImages !== null) {
               const imageCount = Object.keys(archive.files).filter(path => /^word\/media\/page_\d+\.png$/i.test(path)).length;
               if (imageCount !== expectedPageImages) {
                 warnings.push(`Fidelidad visual incompleta: se esperaban ${expectedPageImages} imágenes de página y se encontraron ${imageCount}.`);
               } else {
                 checks.push(`Fidelidad visual verificada: ${imageCount} página(s) renderizada(s) dentro del Word.`);
               }
-            } else if (docxMode === 'editable' && expectedTextCharacters !== null) {
+            }
+            if (docxMode !== 'visual' && expectedTextCharacters !== null) {
               const encodedText = [...documentXml.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)].map(match => match[1]).join(' ');
               const extractedText = encodedText
                 .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
@@ -2121,6 +2128,8 @@
       const item = selectedFiles[0];
       const mode = document.querySelector('input[name="pdfWordMode"]:checked')?.value || 'editable';
       const useOcr = document.getElementById('optPdfWordOcr')?.checked ?? true;
+      const includePageImages = mode === 'editable' && (document.getElementById('optPdfWordIncludePageImages')?.checked ?? true);
+      const renderDpi = 300;
 
       const loadingTask = pdfjsLib.getDocument({ data: item.arrayBuffer.slice(0) });
       const pdf = await loadingTask.promise;
@@ -2134,41 +2143,47 @@
       let wordPageHeightPoints = null;
       const notes = [];
 
-      if (mode === 'visual') {
-        // Modalidad 2: una imagen PNG sin pérdida y a 300 DPI por cada página PDF.
-        const renderDpi = 300;
+      if (mode === 'visual' || includePageImages) {
         const firstPage = await pdf.getPage(1);
         const firstPageViewport = firstPage.getViewport({ scale: 1 });
         const maxWordPagePoints = 1584; // Límite práctico de Word: 22 pulgadas.
         const pageSizeScale = Math.min(1, maxWordPagePoints / firstPageViewport.width, maxWordPagePoints / firstPageViewport.height);
         wordPageWidthPoints = firstPageViewport.width * pageSizeScale;
         wordPageHeightPoints = firstPageViewport.height * pageSizeScale;
+      }
 
+      const appendPageImage = async (page, pageNumber, pageBreakBefore = false) => {
+        const viewport = page.getViewport({ scale: renderDpi / 72 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        const pngBuffer = await fetch(canvas.toDataURL('image/png')).then(response => response.arrayBuffer());
+        canvas.width = 0;
+        canvas.height = 0;
+
+        const imageName = `page_${pageNumber}.png`;
+        const relationshipId = `rIdImg${mediaIdCounter++}`;
+        zip.folder('word').folder('media').file(imageName, pngBuffer);
+        mediaRelsXml += `<Relationship Id="${relationshipId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${imageName}"/>`;
+
+        const pageWidthPoints = viewport.width / (renderDpi / 72);
+        const pageHeightPoints = viewport.height / (renderDpi / 72);
+        const fitScale = Math.min((wordPageWidthPoints - 2) / pageWidthPoints, (wordPageHeightPoints - 2) / pageHeightPoints);
+        const cx = Math.round(pageWidthPoints * fitScale * 12700);
+        const cy = Math.round(pageHeightPoints * fitScale * 12700);
+        bodyXml += buildWordDrawingParagraph(relationshipId, cx, cy, `Pagina_${pageNumber}`, pageNumber, pageBreakBefore);
+      };
+
+      if (mode === 'visual') {
+        // Máxima fidelidad: cada página del PDF se convierte en imagen PNG sin pérdida.
         for (let i = 1; i <= pdf.numPages; i++) {
           await setProgress(15 + (i / pdf.numPages) * 75, `Renderizando página ${i} de ${pdf.numPages} a ${renderDpi} DPI sin pérdida...`);
           const page = await pdf.getPage(i);
-          const vp = page.getViewport({ scale: renderDpi / 72 });
-          const canvas = document.createElement('canvas');
-          canvas.width = vp.width;
-          canvas.height = vp.height;
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          await page.render({ canvasContext: ctx, viewport: vp }).promise;
-
-          const pngBuf = await fetch(canvas.toDataURL('image/png')).then(r => r.arrayBuffer());
-          const imgName = `page_${i}.png`;
-          const rId = `rIdImg${mediaIdCounter++}`;
-          zip.folder('word').folder('media').file(imgName, pngBuf);
-          mediaRelsXml += `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${imgName}"/>`;
-
-          // Ajustar la página completa dentro del tamaño Word, manteniendo su proporción (1 pt = 12700 EMUs).
-          const pageWidthPoints = vp.width / (180 / 72);
-          const pageHeightPoints = vp.height / (180 / 72);
-          const fitScale = Math.min((wordPageWidthPoints - 2) / pageWidthPoints, (wordPageHeightPoints - 2) / pageHeightPoints);
-          const cx = Math.round(pageWidthPoints * fitScale * 12700);
-          const cy = Math.round(pageHeightPoints * fitScale * 12700);
-          bodyXml += buildWordDrawingParagraph(rId, cx, cy, `Pagina_${i}`, i);
+          await appendPageImage(page, i, i > 1);
         }
         notes.push('Cada página PDF se insertó completa como PNG sin pérdida a 300 DPI, ajustada a una página Word del mismo tamaño; el contenido no es editable. Los archivos pueden pesar más.');
       } else {
@@ -2276,6 +2291,11 @@
             flushTableBuffer();
           }
 
+          if (includePageImages) {
+            bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+            await setProgress(15 + (i / pdf.numPages) * 75, `Añadiendo referencia visual de la página ${i} a ${renderDpi} DPI...`);
+            await appendPageImage(page, i, false);
+          }
           if (i < pdf.numPages) bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
         }
 
@@ -2283,6 +2303,9 @@
           notes.push(`Se aplicó reconocimiento óptico de caracteres (OCR) en ${ocrUsedCount} página(s) escaneada(s).`);
         }
         notes.push('Modalidad "Word editable": se reconstruyeron párrafos, tablas detectadas y estilos tipográficos.');
+        if (includePageImages) {
+          notes.push(`Se añadió una página de referencia visual PNG a 300 DPI por cada página PDF, después del texto editable; el documento contiene ${pdf.numPages} página(s) visual(es) adicionales.`);
+        }
       }
 
       zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -2304,7 +2327,7 @@
       }
 
       const pageOrientation = wordPageWidthPoints > wordPageHeightPoints ? ' w:orient="landscape"' : '';
-      const wordPageSection = mode === 'visual'
+      const wordPageSection = mode === 'visual' || includePageImages
         ? `<w:sectPr><w:pgSz w:w="${Math.round(wordPageWidthPoints * 20)}" w:h="${Math.round(wordPageHeightPoints * 20)}"${pageOrientation}/><w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>`
         : '';
       zip.folder('word').file('document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -2322,15 +2345,17 @@
         title: '¡PDF convertido a Word (.docx)!',
         summary: mode === 'visual'
           ? `Documento generado a 300 DPI: cada página PDF ocupa una página completa del Word como PNG sin pérdida (${pdf.numPages} página(s)).`
-          : `Documento generado con ${pdf.numPages} página(s).`,
+          : includePageImages
+            ? `Se incluyó texto editable y una imagen PNG completa de referencia por cada una de las ${pdf.numPages} páginas del PDF.`
+            : `Documento generado con ${pdf.numPages} página(s).`,
         blob: docxBlob,
-        fileName: `${baseName(item.name)}${mode === 'visual' ? '_visual_300dpi' : ''}.docx`,
+        fileName: `${baseName(item.name)}${mode === 'visual' ? '_visual_300dpi' : includePageImages ? '_editable_imagenes_300dpi' : ''}.docx`,
         downloadLabel: 'Descargar documento Word (.docx)',
         qcOptions: {
           notes,
           docxMode: mode,
           expectedTextCharacters: mode === 'editable' ? expectedTextCharacters : null,
-          expectedPageImages: mode === 'visual' ? pdf.numPages : null
+          expectedPageImages: mode === 'visual' || includePageImages ? pdf.numPages : null
         }
       });
     }
@@ -2343,8 +2368,9 @@
       return `<w:p>${rXml}</w:p>`;
     }
 
-    function buildWordDrawingParagraph(rId, cx, cy, name, id = 1) {
-      const pageBreakBefore = id > 1 ? '<w:pageBreakBefore/>' : '';
+    function buildWordDrawingParagraph(rId, cx, cy, name, id = 1, forcePageBreakBefore = null) {
+      const shouldBreakBefore = forcePageBreakBefore === null ? id > 1 : forcePageBreakBefore;
+      const pageBreakBefore = shouldBreakBefore ? '<w:pageBreakBefore/>' : '';
       return `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="0"/>${pageBreakBefore}</w:pPr><w:r><w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="${name}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
     }
 
